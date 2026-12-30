@@ -220,10 +220,10 @@ The real `ChatGroq` LLM is swapped for a `FakeListChatModel` wherever `langgraph
 - ✅ **Graph Nodes** (functions, state mutations)
 - ✅ **Conditional Routing** (branching logic based on state)
 - ✅ **Cycles** (loops within one turn)
-- ✅ **Checkpointing** (state persistence across invocations / HTTP requests)
+- ✅ **Checkpointing** (state persistence across invocations / HTTP requests, in process memory)
 - ✅ **State Management** (TypedDict, immutable updates)
-- ✅ **Human-in-the-Loop** (`interrupt()` pauses sensitive operations, `Command(resume=...)` approves/denies)
-- ✅ **Thread Management** (phone_number as thread_id for per-user sessions)
+- ✅ **Human-in-the-Loop** (`interrupt()` pauses sensitive operations, `Command(resume=...)` approves/denies in the standalone demo)
+- ✅ **Thread Management** (`phone_number` as `thread_id` for per-user sessions)
 
 ### Future Implementations
 
@@ -233,6 +233,44 @@ The real `ChatGroq` LLM is swapped for a `FakeListChatModel` wherever `langgraph
 - 🔨 **Subgraphs** (nested graphs)
 - 🔨 **ToolNode** (integrated tool execution)
 - 🔨 **Time Travel** (state history replay)
+
+## 🤖 Agentski koncepti: status implementacije
+
+Status se odnosi na kod u ovom repozitorijumu. **Implementirano** znači da postoji izvršiv primer; **Delimično** znači da je koncept prikazan u ograničenom obliku; **Nije implementirano** znači da nema te funkcionalnosti u aplikaciji.
+
+| Koncept | Framework / deo | Status | Šta je implementirano ili šta nedostaje |
+|---|---|---|---|
+| Agent sa alatima | LangChain | ✅ **Implementirano** | `create_react_agent` dobija `get_account_usage`, `check_network_outage` i `search_plans_kb`; `AgentExecutor` izvršava alatke koje model izabere. |
+| Agent loop (ReAct) | LangChain | ✅ **Implementirano** | `AgentExecutor` ponavlja izbor akcije, izvršavanje alata i obradu rezultata dok agent ne vrati odgovor. |
+| Istorija razgovora | LangChain | ✅ **Implementirano** | `ConversationBufferMemory` sa `chat_history` uključuje prethodne poruke u sledeće pozive istog executor-a. Memorija je u RAM-u i nema sažimanje ili ograničavanje istorije. |
+| Izolovane agentske sesije | LangChain + API/Flask | ✅ **Implementirano** | `build_agent_executor()` pravi executor sa zasebnom memorijom. API i Flask imaju odvojene mape `phone_number → AgentExecutor`; sesija se ne deli između ta dva procesa. |
+| Stanje grafa | LangGraph | ✅ **Implementirano** | `AgentState` nosi broj telefona, pitanje, prethodni i tekući odgovor i broj pokušaja kroz čvorove. |
+| Čvorovi toka rada | LangGraph | ✅ **Implementirano** | `answer_node`, `clarify_node` i `request_refund_node` predstavljaju korake grafa. |
+| Uslovno rutiranje | LangGraph | ✅ **Implementirano** | Kod usmerava osetljive upite pre LLM poziva, a zatim bira kraj ili razjašnjenje na osnovu odgovora i broja pokušaja. |
+| Ciklus razjašnjenja | LangGraph | ✅ **Implementirano** | Putanja `answer → clarify → answer` ponavlja generisanje; `MAX_RETRIES` ograničava broj pokušaja. |
+| Checkpointing po niti | LangGraph | 🟡 **Delimično** | `MemorySaver` i `thread_id` čuvaju stanje između poziva dok proces radi. Checkpoint-i su samo u memoriji i gube se pri restartu; nema trajnog skladišta. |
+| Pauza za ljudsku odluku | LangGraph | ✅ **Implementirano** | `interrupt()` pauzira osetljivu putanju, a standalone demo nastavlja preko `Command(resume=...)` uz isti `thread_id`. |
+| Nastavak ljudske odluke kroz aplikaciju | FastAPI / Flask | 🟡 **Delimično** | HTTP/UI slojevi nemaju endpoint ili ekran za nastavak; za pauziran zahtev vraćaju poruku da je potrebna podrška. |
+| Pozivanje alata u jednom koraku | LangChain | 🟡 **Delimično** | `llm.bind_tools` i `manual_tool_call_demo()` demonstriraju izbor i izvršavanje jednog alata. Rezultat se ne vraća modelu u novom pozivu i nema nastavka agent loop-a. |
+| RAG i retrieval | LangChain | ✅ **Implementirano** | `search_plans_kb` i `pdf_retriever` prikazuju FAISS, embeddinge i pretragu dokumenata; RAG za planove je dostupan agentu kao alat. RAG je potpora agentu, a ne poseban agentski loop. |
+| Izbor backenda po zahtevu | Aplikaciona integracija | ✅ **Implementirano** | FastAPI i Flask prosleđuju zahtev LangChain ili LangGraph implementaciji. Ovo je izbor između dva backenda, ne koordinacija više agenata. |
+| Odvojeni LangGraph i LangChain razgovori | Aplikaciona integracija | 🟡 **Delimično** | Svaki backend vodi svoje stanje/memoriju, ali promena backenda ne prenosi istoriju razgovora iz jednog sistema u drugi. |
+| Eksplicitni završni izlaz po šemi | LangChain | 🟡 **Delimično** | `JsonOutputParser` i `QueryInfo` parsiraju strukturisanu klasifikaciju u zasebnom lancu. ReAct agentov konačni odgovor ostaje običan tekst i nije vezan za taj parser. |
+| Više agenata i delegiranje | LangChain / LangGraph | ❌ **Nije implementirano** | Nema zasebnih agenata koji razmenjuju zadatke, rezultate ili koordinisano stanje. Dva backenda su alternative koje bira aplikacija. |
+| LangGraph `ToolNode` | LangGraph | ❌ **Nije implementirano** | LangGraph čvorovi ne izvršavaju tool call-ove; agentne alatke postoje samo u LangChain implementaciji. |
+| Paralelne grane | LangGraph | ❌ **Nije implementirano** | Nema fan-out/fan-in, `Send` niti paralelnog izvršavanja nezavisnih koraka. |
+| Podgrafovi | LangGraph | ❌ **Nije implementirano** | Tok je jedan graf bez ugnježdenih grafova. |
+| Trajno checkpoint skladište | LangGraph | ❌ **Nije implementirano** | Nema baze ili drugog skladišta checkpoint-a koje preživljava restart procesa. |
+| MCP integracija | LangChain / LangGraph | ❌ **Nije implementirano** | Alati su lokalne Python funkcije; nema MCP klijenta ili servera. |
+| Streaming i asinhroni agentni pozivi | LangChain / LangGraph | ❌ **Nije implementirano** | Aplikacioni tokovi koriste sinhrone `.invoke()` pozive; nisu prikazani `.stream()`/`.astream()` ni `.ainvoke()`. |
+| Agent evaluacija i tracing | Aplikacija | ❌ **Nije sistematski implementirano** | Postoje testovi pojedinih determinističkih delova, ali nema agentnog benchmark-a, evaluacionog skupa kvaliteta ili LangSmith tracing-a. |
+
+### Važne razlike u tumačenju
+
+- `llm.bind_tools` samo opisuje dostupne alatke modelu. U `manual_tool_call_demo()` Python izvršava najviše jedan odabrani poziv i vraća njegov sirovi rezultat; ovo nije agent loop.
+- LangChain ReAct agent koristi alatke i može da nastavi po dobijenom rezultatu. LangGraph agent je zaseban graf zasnovan na stanju i rutiranju, ali nema integrisano pozivanje alatki.
+- `MemorySaver` je checkpoint u memoriji procesa. Naziv „checkpointing“ ovde ne znači da se podaci trajno čuvaju na disku.
+- FastAPI i Flask biraju implementaciju za svaki zahtev, ali to samo po sebi nije multi-agent sistem niti saradnja LangChain-a i LangGraph-a.
 
 ---
 
